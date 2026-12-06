@@ -2,7 +2,7 @@
 
 Cycle detection, bipartite check, topological sort and shortest paths, explained the way I'd explain it on a whiteboard.
 
-[Cheat sheet](#cheat)[Basics](#basics)[What is a cycle](#cycle)[Undirected cycles](#undir)[Bipartite](#bip)[Directed cycles](#dir)[Kahn's algo](#kahn)[Shortest path](#sp)
+[Cheat sheet](#cheat)[Basics](#basics)[When to use `seen`](#when-to-use-seen)[What is a cycle](#cycle)[Undirected cycles](#undir)[Bipartite](#bip)[Directed cycles](#dir)[Kahn's algo](#kahn)[Shortest path](#sp)
 
 ## Cheat sheet: what each traversal needs
 
@@ -35,6 +35,23 @@ What does "seen" mean in traversal? DFS/BFS was already applied to this node. A 
 
 Seen vs cycle? Seen only says the node was explored. Finding a cycle needs a separate mechanism on top of it (parent for undirected, `onPath` for directed).
 
+## When to use `seen` (and when not to)
+
+Use a global `seen`/`visited` set when your goal is to **process each node once**, such as checking reachability, traversing a connected component, or detecting whether a node has already been explored. Once a node has been fully processed, reaching it again does not add useful work for those tasks, so skip it. This keeps a graph traversal efficient: **O(V + E)**.
+
+Do **not** use one global `seen` set to skip a node when your goal is to **enumerate all distinct paths**. The same node can be reached by different prefixes, and each prefix may lead to a different complete path. Marking the node globally on the first visit would discard the other valid paths.
+
+For path enumeration, keep track of the nodes on the **current path** instead. Add a node when you enter it and remove it when you backtrack. This prevents revisiting a node within the same path (and therefore avoids cycles when enumerating simple paths), while still allowing that node to be explored through another path. The current-path tracker is sometimes called `onPath` or a path-local `visited` set.
+
+For example, in `A → C → D` and `B → C → D`, a global `seen` set may process `C` from `A` and then skip it from `B`. That is correct for reachability, where we only need to know whether nodes can be reached, but it would miss the distinct path `B → C → D` when listing all paths.
+
+**Rule of thumb:**
+
+- **Each node once?** Use global `seen`.
+- **Every way/path matters?** Track membership in the current path, and backtrack; do not globally mark a node as permanently done just because one path reached it.
+
+There are task-specific exceptions: for example, dynamic programming can memoize a node's result when that result is independent of the path used to reach it. But that is different from using `seen` to suppress alternate paths during path enumeration.
+
 ## What is a cycle?
 
 You go from vertex A to vertex B using a path. If there is **another** path that gets you **back** to A from B, the graph has a cycle.
@@ -46,12 +63,12 @@ Whiteboard: cycle definition, undirected representation, directed vs undirected
 Cycle basics: an undirected edge A—B is stored as A→B and B→A, but that is not a cycle. You need at least 3 nodes.
 
 - **Directed:** A→B and B→A gives a cycle (2 nodes are enough).
-- **Undirected:** A—B is one single path. The two arrows are only the math/adjacency-list representation. Extra parallel edges between A and B are not an extra path. The smallest cycle needs **3 nodes** (A—B, B—C, C—A).
+- **Undirected:** A—B is one single path. The two arrows are only the math/adjacency-list representation. Extra parallel edges between A and B are not an extra path. The smallest cycle needs **3 nodes**.
 - When you think about an undirected graph, think only in its undirected form. Don't confuse it with the two-arrow form.
 
 ### Trap: "two different paths to the same node means a cycle"
 
-Not precise. Take A→B→D and A→C→D. In an **undirected** graph that is a cycle. In a **directed** graph it is not, because you cannot come **back** to A. So the definition with "back" is the generic one.
+Not precise. Take A→B→D and A→C→D. In an **undirected** graph that is a cycle. In a **directed** graph it is not, because you cannot come **back** to A. So the definition with "back" is the general one.
 
 Whiteboard: why two paths are not enough to define a cycle
 
@@ -62,7 +79,7 @@ Two paths to D exist in both graphs, but only the undirected one has a cycle.
 The DFS and BFS algorithms for finding cycles are **different** for directed and undirected graphs. For undirected you need only 3 things:
 
 1. **Visited** map. If not visited, mark it and go to that neighbour.
-2. **Parent** (the node you came from). Pass it along so you don't walk straight back. If a neighbour is visited **and is not the parent**, that is a cycle. The parent is always visited because it came first, so a visited non-parent means you are reaching a node for the second time by another route.
+2. **Parent** (the node you came from). Pass it along so you don't walk straight back. If a neighbour is visited **and is not the parent**, that is a cycle. The parent is always visited because it came before the current node.
 3. **Loop over all nodes** for disconnected graphs.
 
 ### DFS
@@ -89,7 +106,7 @@ Two sets of nodes with edges only going between the sets
 
 Every edge goes across: yellow set to red set, never inside a set.
 
-Why only for undirected graphs? Colouring needs a path to every node. A directed edge gives you only one way across. Example: edges `[[A,B],[C,B]]` is A → B ← C. Colour A red, then B yellow, but you can never reach C from B, so C stays uncoloured (-1). So convert the input to an undirected graph first. [Explanation on LeetCode](https://leetcode.com/problems/possible-bipartition/solutions/2522940/why-convert-input-to-undirected-graph/)
+Why only for undirected graphs? Colouring needs a path to every node. A directed edge gives you only one way across. Example: edges `[[A,B],[C,B]]` is A → B ← C. Colour A red, then B yellow, but you cannot follow the edges from B to C to infer C's colour. The usual bipartite check is defined for undirected graphs.
 
 ### BFS colouring (Is Graph Bipartite?)
 
@@ -124,7 +141,7 @@ class Solution:
 
 ### Why the undirected algorithm fails
 
-The undirected logic: walk a path, explore neighbours, use a parent check to avoid stepping back, and if you meet a node that is already visited and not the parent, a cycle exists. In a directed graph this says "cycle" even when there isn't one.
+The undirected logic: walk a path, explore neighbours, use a parent check to avoid stepping back, and if you meet a node that is already visited and not the parent, a cycle exists. In a directed graph, an edge to an already visited node does not necessarily lead back to the current path; it may be a cross edge to a node explored earlier.
 
 Whiteboard: undirected cycle algorithm gives a wrong answer on a directed graph
 
@@ -140,7 +157,7 @@ DFS from 1 goes 1→2→3→4, comes back and goes 5→6→4. Node 4 is seen and
 
 Whiteboard: cycle detection in directed graph using DFS with onPath array
 
-DFS directed-graph template. Path \[1,2,3,4,1\]: node 1 comes again while still on the path.
+DFS directed-graph template. Path [1,2,3,4,1]: node 1 comes again while still on the path.
 
 ```
 def dfs(node, G):
@@ -160,11 +177,11 @@ def dfs(node, G):
 
 ### BFS: why the path tracker is a bad idea
 
-The same idea (a path tracker) would work for BFS, but it is inefficient. BFS moves in waves and never comes back along a path, so you can't reset the path variable. You would have to store the whole path with every node you push, and then search that list for the node, which costs O(n) each time.
+The same idea (a path tracker) would work for BFS, but it is inefficient. BFS moves in waves and never comes back along a path, so you can't reset the path variable. You would have to store the whole path for each queue entry, which can use a lot of memory and repeat work.
 
 Whiteboard: cycle detection in directed graph using BFS, why it is inefficient
 
-Queue of (node, path) pairs. For 1→2→3→1 the path \[1,2,3\] already contains 1, so it is a cycle, but the cost is too high.
+Queue of (node, path) pairs. For 1→2→3→1 the path [1,2,3] already contains 1, so it is a cycle, but the cost is too high.
 
 So a more efficient BFS approach is used: **Kahn's algorithm**, based on indegree.
 
@@ -184,7 +201,7 @@ Kahn's algorithm: steps, and why indegree 0 does not mean "no cycle".
 4. The order in which nodes come out of the queue is your linear ordering.
 5. If the number of nodes that came out is **not equal** to the total number of nodes, there is a cycle (some nodes never reached indegree 0).
 
-**Q: If a directed graph has a node with indegree 0, does that mean it has no cycle?** **No.** A graph can have some nodes with indegree 0 and still contain a cycle elsewhere (e.g. a node pointing into a triangle).
+**Q: If a directed graph has a node with indegree 0, does that mean it has no cycle?** **No.** A graph can have some nodes with indegree 0 and still contain a cycle elsewhere (e.g. a node pointing into a separate cycle).
 
 **Theorem:** if every node of a directed graph has a positive indegree, the graph contains a cycle. The reverse is **not** true, as the box above shows.
 
@@ -196,7 +213,7 @@ Kahn's algorithm: steps, and why indegree 0 does not mean "no cycle".
 - **DAG (directed acyclic graph):** topo sort with DFS, then relax edges in that order. It only works for a DAG because topo order exists only without cycles.
 - **Dijkstra (non-negative weights):** always finalise the vertex with the shortest known distance, then update the distances of its neighbours through it.
 
-After Dijkstra finishes, the parent links form a **shortest-path tree**: a spanning tree where the path from the source to every node is the shortest one. This is not the same as a minimum spanning tree (that is Prim's).
+After Dijkstra finishes, the parent links form a **shortest-path tree**: a spanning tree where the path from the source to every node is the shortest one. This is not the same as a minimum spanning tree.
 
 [Proof of correctness for Dijkstra (video)](https://www.youtube.com/watch?v=OA-NloUxxxQ)
 
